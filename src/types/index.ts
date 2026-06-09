@@ -29,6 +29,14 @@ export interface CropConfig {
   height: number;
 }
 
+export interface FrameDiffConfig {
+  enabled: boolean;
+  blockSize: number;
+  threshold: number;
+  sensitivity: number;
+  minStaticBlocksRatio: number;
+}
+
 export interface ExportConfig {
   colors: number;
   quality: number;
@@ -37,6 +45,7 @@ export interface ExportConfig {
   repeat: number;
   width: number;
   height: number;
+  frameDiff: FrameDiffConfig;
 }
 
 export interface EditorState {

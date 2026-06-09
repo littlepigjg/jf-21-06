@@ -57,6 +57,13 @@ const defaultExportConfig: ExportConfig = {
   repeat: 0,
   width: 0,
   height: 0,
+  frameDiff: {
+    enabled: true,
+    blockSize: 8,
+    threshold: 25,
+    sensitivity: 0.7,
+    minStaticBlocksRatio: 0.15,
+  },
 };
 
 export const useEditorStore = create<EditorStore>((set, get) => ({

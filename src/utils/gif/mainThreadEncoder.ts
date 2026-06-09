@@ -1,8 +1,10 @@
-import { GIFEncoder } from './GIFEncoder';
+import { GIFEncoder, type FrameOptions } from './GIFEncoder';
 
 export interface GifFrame {
   imageData: ImageData;
   delay: number;
+  deltaRect?: { x: number; y: number; width: number; height: number };
+  disposalMethod?: number;
 }
 
 export interface EncodeOptions {
@@ -24,10 +26,28 @@ export function encodeGifMainThread(
         return;
       }
 
-      const width = frames[0].imageData.width;
-      const height = frames[0].imageData.height;
+      const fullFrame = frames.find(f => !f.deltaRect) || frames[0];
+      const width = fullFrame.deltaRect ? fullFrame.imageData.width : fullFrame.imageData.width;
+      const height = fullFrame.deltaRect ? fullFrame.imageData.height : fullFrame.imageData.height;
+      const actualWidth = fullFrame.deltaRect ? fullFrame.deltaRect.x + fullFrame.deltaRect.width : fullFrame.imageData.width;
+      const actualHeight = fullFrame.deltaRect ? fullFrame.deltaRect.y + fullFrame.deltaRect.height : fullFrame.imageData.height;
+      const _ = { width, height };
 
-      const encoder = new GIFEncoder(width, height);
+      let globalWidth = 0;
+      let globalHeight = 0;
+      for (const f of frames) {
+        if (f.deltaRect) {
+          globalWidth = Math.max(globalWidth, f.deltaRect.x + f.deltaRect.width);
+          globalHeight = Math.max(globalHeight, f.deltaRect.y + f.deltaRect.height);
+        } else {
+          globalWidth = Math.max(globalWidth, f.imageData.width);
+          globalHeight = Math.max(globalHeight, f.imageData.height);
+        }
+      }
+      if (globalWidth === 0) globalWidth = actualWidth;
+      if (globalHeight === 0) globalHeight = actualHeight;
+
+      const encoder = new GIFEncoder(globalWidth, globalHeight);
       encoder.writeHeader();
       encoder.setRepeat(options.repeat ?? 0);
       encoder.setQuality(options.quality ?? 10);
@@ -65,7 +85,20 @@ export function encodeGifMainThread(
         try {
           const frame = frames[index];
           encoder.setDelay(frame.delay);
-          encoder.addFrame(frame.imageData.data);
+
+          if (frame.disposalMethod !== undefined) {
+            encoder.setDispose(frame.disposalMethod);
+          }
+
+          const frameOptions: FrameOptions = {};
+          if (frame.deltaRect) {
+            frameOptions.offsetX = frame.deltaRect.x;
+            frameOptions.offsetY = frame.deltaRect.y;
+            frameOptions.frameWidth = frame.deltaRect.width;
+            frameOptions.frameHeight = frame.deltaRect.height;
+          }
+
+          encoder.addFrame(frame.imageData.data, frameOptions);
 
           if (options.onProgress) {
             options.onProgress({

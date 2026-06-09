@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Download, Loader2, FileImage, Gauge, Palette, Sparkles } from 'lucide-react';
+import { X, Download, Loader2, FileImage, Gauge, Palette, Sparkles, Zap, Settings2, ChevronDown, ChevronUp } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
 import { exportGif, downloadBlob, type ExportProgress } from '@/utils/gifEncoder';
 import { formatFileSize } from '@/utils/imageUtils';
@@ -15,6 +15,7 @@ export default function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [progress, setProgress] = useState<ExportProgress>({ current: 0, total: 0, percent: 0 });
   const [resultBlob, setResultBlob] = useState<Blob | null>(null);
   const [error, setError] = useState('');
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -57,7 +58,8 @@ export default function ExportDialog({ open, onClose }: ExportDialogProps) {
     const bitsPerPixel = Math.log2(exportConfig.colors);
     const rawBytes = (w * h * bitsPerPixel * frames.length) / 8;
     const compressionRatio = 1 / (exportConfig.quality / 50 + 0.5);
-    return Math.round(rawBytes * compressionRatio * 0.3);
+    const diffCompressionFactor = exportConfig.frameDiff.enabled ? 0.7 : 1;
+    return Math.round(rawBytes * compressionRatio * 0.3 * diffCompressionFactor);
   })();
 
   return (
@@ -191,6 +193,99 @@ export default function ExportDialog({ open, onClose }: ExportDialogProps) {
             </label>
           </div>
 
+          <div className="space-y-4 bg-gradient-to-br from-violet-500/10 to-cyan-500/10 border border-violet-500/20 rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-medium text-slate-200 flex items-center gap-2">
+                <Zap className="w-4 h-4 text-violet-400" />
+                自适应帧差压缩
+              </h3>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={exportConfig.frameDiff.enabled}
+                  onChange={(e) => setExportConfig({ frameDiff: { ...exportConfig.frameDiff, enabled: e.target.checked } })}
+                  className="w-4 h-4 rounded border-slate-600 text-violet-600 focus:ring-violet-500 bg-slate-900"
+                  disabled={exporting}
+                />
+                <span className="text-xs text-slate-400">启用</span>
+              </label>
+            </div>
+
+            {exportConfig.frameDiff.enabled && (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-400">
+                  分析相邻帧像素差异，对静态区域采用增量更新，显著减小文件体积
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
+                  className="flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors"
+                  disabled={exporting}
+                >
+                  <Settings2 className="w-3 h-3" />
+                  高级选项
+                  {showAdvancedOptions ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </button>
+
+                {showAdvancedOptions && (
+                  <div className="space-y-3 pt-2 border-t border-slate-700/50">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs text-slate-400">分块大小</label>
+                        <span className="text-xs text-slate-300 font-mono">{exportConfig.frameDiff.blockSize}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={4}
+                        max={32}
+                        step={2}
+                        value={exportConfig.frameDiff.blockSize}
+                        onChange={(e) => setExportConfig({ frameDiff: { ...exportConfig.frameDiff, blockSize: Number(e.target.value) } })}
+                        className="w-full h-1 bg-slate-700 rounded-full appearance-none cursor-pointer accent-violet-500"
+                        disabled={exporting}
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs text-slate-400">差异阈值</label>
+                        <span className="text-xs text-slate-300 font-mono">{exportConfig.frameDiff.threshold}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={5}
+                        max={100}
+                        step={1}
+                        value={exportConfig.frameDiff.threshold}
+                        onChange={(e) => setExportConfig({ frameDiff: { ...exportConfig.frameDiff, threshold: Number(e.target.value) } })}
+                        className="w-full h-1 bg-slate-700 rounded-full appearance-none cursor-pointer accent-violet-500"
+                        disabled={exporting}
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs text-slate-400">灵敏度</label>
+                        <span className="text-xs text-slate-300 font-mono">{Math.round(exportConfig.frameDiff.sensitivity * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        step={5}
+                        value={exportConfig.frameDiff.sensitivity * 100}
+                        onChange={(e) => setExportConfig({ frameDiff: { ...exportConfig.frameDiff, sensitivity: Number(e.target.value) / 100 } })}
+                        className="w-full h-1 bg-slate-700 rounded-full appearance-none cursor-pointer accent-violet-500"
+                        disabled={exporting}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {exporting && (
             <div className="bg-violet-500/10 rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between">
@@ -210,6 +305,28 @@ export default function ExportDialog({ open, onClose }: ExportDialogProps) {
                 <p className="text-xs text-slate-400 text-center font-mono">
                   第 {progress.current} / {progress.total} 帧
                 </p>
+              )}
+              {progress.compressionSavings !== undefined && progress.compressionSavings > 0 && (
+                <div className="pt-2 border-t border-violet-500/20 grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <div className="text-xs text-slate-500">预计节省</div>
+                    <div className="text-sm font-bold text-emerald-400 font-mono">
+                      {progress.compressionSavings.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">关键帧</div>
+                    <div className="text-sm font-bold text-cyan-400 font-mono">
+                      {progress.keyFrameCount || 0}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">增量帧</div>
+                    <div className="text-sm font-bold text-violet-400 font-mono">
+                      {progress.deltaFrameCount || 0}
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
           )}

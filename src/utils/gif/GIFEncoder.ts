@@ -62,6 +62,13 @@ class ByteArray {
 
 type DitherMethod = boolean | 'FalseFloydSteinberg' | 'FloydSteinberg' | 'Stucki' | 'Atkinson' | string;
 
+export interface FrameOptions {
+  offsetX?: number;
+  offsetY?: number;
+  frameWidth?: number;
+  frameHeight?: number;
+}
+
 export class GIFEncoder {
   public width: number;
   public height: number;
@@ -83,10 +90,16 @@ export class GIFEncoder {
   public dither: DitherMethod = false;
   public globalPalette: boolean | number[] = false;
   public out: ByteArray;
+  public frameOffsetX = 0;
+  public frameOffsetY = 0;
+  public frameWidth: number;
+  public frameHeight: number;
 
   constructor(width: number, height: number) {
     this.width = ~~width;
     this.height = ~~height;
+    this.frameWidth = ~~width;
+    this.frameHeight = ~~height;
     this.out = new ByteArray();
   }
 
@@ -110,8 +123,12 @@ export class GIFEncoder {
     this.transparent = color;
   }
 
-  addFrame(imageData: Uint8ClampedArray): void {
+  addFrame(imageData: Uint8ClampedArray, options: FrameOptions = {}): void {
     this.image = imageData;
+    this.frameOffsetX = options.offsetX ?? 0;
+    this.frameOffsetY = options.offsetY ?? 0;
+    this.frameWidth = options.frameWidth ?? this.width;
+    this.frameHeight = options.frameHeight ?? this.height;
     this.colorTab = this.globalPalette && Array.isArray(this.globalPalette) && this.globalPalette.slice ? this.globalPalette.slice() as number[] : null;
 
     this.getImagePixels();
@@ -243,8 +260,8 @@ export class GIFEncoder {
 
     const ds = kernels[kernel];
     let index = 0;
-    const height = this.height;
-    const width = this.width;
+    const height = this.frameHeight;
+    const width = this.frameWidth;
     const data = this.pixels!;
     let direction = serpentine ? -1 : 1;
 
@@ -322,8 +339,8 @@ export class GIFEncoder {
   }
 
   getImagePixels(): void {
-    const w = this.width;
-    const h = this.height;
+    const w = this.frameWidth;
+    const h = this.frameHeight;
     this.pixels = new Uint8Array(w * h * 3);
 
     const data = this.image!;
@@ -373,10 +390,10 @@ export class GIFEncoder {
 
   writeImageDesc(): void {
     this.out.writeByte(0x2c);
-    this.writeShort(0);
-    this.writeShort(0);
-    this.writeShort(this.width);
-    this.writeShort(this.height);
+    this.writeShort(this.frameOffsetX);
+    this.writeShort(this.frameOffsetY);
+    this.writeShort(this.frameWidth);
+    this.writeShort(this.frameHeight);
 
     if (this.firstFrame || this.globalPalette) {
       this.out.writeByte(0);
@@ -431,7 +448,7 @@ export class GIFEncoder {
   }
 
   writePixels(): void {
-    const enc = new LZWEncoder(this.width, this.height, this.indexedPixels!, this.colorDepth!);
+    const enc = new LZWEncoder(this.frameWidth, this.frameHeight, this.indexedPixels!, this.colorDepth!);
     enc.encode(this.out);
   }
 

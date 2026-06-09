@@ -4,11 +4,15 @@ import { processAllFrames } from './frameProcessor';
 import { sampleProcessedFrames } from './frameSampler';
 import { quantizePalette, applyDithering, findClosestColor } from './colorQuantizer';
 import { encodeGifMainThread } from './gif/mainThreadEncoder';
+import { selectOptimalEncoding, estimateCompressionRatio, compressFramesWithDiff, type CompressedFrame } from './adaptiveFrameDiff';
 
 export interface ExportProgress {
   current: number;
   total: number;
   percent: number;
+  compressionSavings?: number;
+  keyFrameCount?: number;
+  deltaFrameCount?: number;
 }
 
 let workerAvailabilityCache: boolean | null = null;
@@ -214,13 +218,53 @@ async function exportWithMainThread(
   exportConfig: ExportConfig,
   onProgress?: (progress: ExportProgress) => void
 ): Promise<Blob> {
+  const encodingResult = selectOptimalEncoding(finalFrames, exportConfig.frameDiff);
+  let framesToEncode: CompressedFrame[];
+  let compressionStats: ReturnType<typeof estimateCompressionRatio> | undefined;
+
+  if (encodingResult.useDiffCompression && encodingResult.compressedFrames) {
+    framesToEncode = encodingResult.compressedFrames;
+    compressionStats = encodingResult.stats;
+  } else {
+    framesToEncode = compressFramesWithDiff(finalFrames, {
+      ...exportConfig.frameDiff,
+      enabled: false,
+    });
+    compressionStats = encodingResult.stats;
+  }
+
+  if (compressionStats && onProgress) {
+    onProgress({
+      current: 0,
+      total: framesToEncode.length,
+      percent: 0,
+      compressionSavings: compressionStats.savings,
+      keyFrameCount: compressionStats.keyFrameCount,
+      deltaFrameCount: compressionStats.deltaFrameCount,
+    });
+  }
+
   return encodeGifMainThread(
-    finalFrames.map((f) => ({ imageData: f.imageData, delay: f.delay })),
+    framesToEncode.map((f) => ({
+      imageData: f.imageData,
+      delay: f.delay,
+      deltaRect: f.deltaRect,
+      disposalMethod: f.disposalMethod,
+    })),
     {
       repeat: exportConfig.repeat,
       quality: Math.max(1, 11 - Math.round(exportConfig.quality / 10)),
       dither: false,
-      onProgress,
+      onProgress: (p) => {
+        if (onProgress) {
+          onProgress({
+            ...p,
+            compressionSavings: compressionStats?.savings,
+            keyFrameCount: compressionStats?.keyFrameCount,
+            deltaFrameCount: compressionStats?.deltaFrameCount,
+          });
+        }
+      },
     }
   );
 }
@@ -258,7 +302,7 @@ export async function exportGif(
 
   const workerAvailable = await checkWorkerAvailability('/gif.worker.js');
 
-  if (workerAvailable) {
+  if (workerAvailable && !exportConfig.frameDiff.enabled) {
     try {
       return await exportWithWorker(finalFrames, exportConfig, onProgress);
     } catch (workerErr) {
